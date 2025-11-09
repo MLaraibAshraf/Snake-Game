@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full bg-gray-900">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Snake Game</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Custom styles */
+        body {
+            font-family: 'Inter', sans-serif;
+            -webkit-touch-callout: none; /* iOS Safari */
+            -webkit-user-select: none;   /* Safari */
+            -khtml-user-select: none;    /* Konqueror HTML */
+            -moz-user-select: none;      /* Old versions of Firefox */
+            -ms-user-select: none;       /* Internet Explorer/Edge */
+            user-select: none;           /* Non-prefixed version, currently supported by Chrome, Edge, Opera and Firefox */
+        }
+        /* Ensure canvas is sharp on high-DPI screens */
+        canvas {
+            image-rendering: -moz-crisp-edges;
+            image-rendering: -webkit-crisp-edges;
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
+        }
+        /* Style for on-screen buttons */
+        .touch-btn {
+            @apply w-16 h-16 sm:w-20 sm:h-20 bg-gray-700 text-white text-3xl font-bold rounded-lg shadow-lg flex items-center justify-center active:bg-gray-600;
+        }
+    </style>
+</head>
+<body class="h-full flex flex-col items-center justify-center p-4 text-white overscroll-none">
+
+    <div class="w-full max-w-lg mx-auto">
+        
+        <!-- Score and Title Header -->
+        <div class="flex justify-between items-center mb-4 px-2">
+            <h1 class="text-3xl font-bold text-green-400">Snake</h1>
+            <div class="text-2xl">
+                Score: <span id="score" class="font-bold text-yellow-300">0</span>
+            </div>
+        </div>
+
+        <!-- Game Canvas -->
+        <div class="relative w-full aspect-square bg-black border-4 border-gray-700 rounded-lg shadow-2xl overflow-hidden">
+            <!-- Canvas element where the game is drawn -->
+            <canvas id="gameCanvas" class="absolute top-0 left-0"></canvas>
+            
+            <!-- Start/Game Over Overlay -->
+            <div id="gameOverlay" class="absolute inset-0 bg-black bg-opacity-80 flex flex-col items-center justify-center text-center p-4 z-10">
+                <h2 id="overlayTitle" class="text-4xl font-extrabold text-red-500 mb-4">Game Over!</h2>
+                <p id="overlayText" class="text-xl mb-6">Press 'Start' to play again.</p>
+                <button id="startButton" class="px-8 py-3 bg-green-500 hover:bg-green-600 active:bg-green-700 text-white text-2xl font-bold rounded-lg shadow-lg transition-all">
+                    Start Game
+                </button>
+            </div>
+        </div>
+
+        <!-- On-Screen Touch Controls (for mobile) -->
+        <div class="mt-6 w-full max-w-xs mx-auto grid grid-cols-3 gap-2 sm:hidden">
+            <div></div>
+            <button id="btn-up" class="touch-btn col-start-2">&#8593;</button>
+            <div></div>
+            
+            <button id="btn-left" class="touch-btn">&#8592;</button>
+            <button id="btn-down" class="touch-btn">&#8595;</button>
+            <button id="btn-right" class="touch-btn">&#8594;</button>
+        </div>
+        
+        <!-- Desktop Instructions -->
+        <p class="hidden sm:block text-center text-gray-400 mt-4">
+            Use Arrow Keys to move.
+        </p>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            // --- 1. Game Setup & Variables ---
+            
+            const canvas = document.getElementById('gameCanvas');
+            const ctx = canvas.getContext('2d');
+            
+            const scoreElement = document.getElementById('score');
+            const gameOverlay = document.getElementById('gameOverlay');
+            const overlayTitle = document.getElementById('overlayTitle');
+            const overlayText = document.getElementById('overlayText');
+            const startButton = document.getElementById('startButton');
+
+            // Game settings
+            const gridSize = 20; // Number of cells in width/height
+            let blockSize; // Size of each cell (calculated dynamically)
+            
+            // Game state
+            let snake, food, score, direction, nextDirection, gameLoopInterval;
+            let isGameOver = true;
+            let isGamePaused = false; // Not used in this simple version, but good for extensions
+            
+            // --- 2. Canvas Sizing ---
+
+            function resizeCanvas() {
+                // Get the container's size
+                const container = canvas.parentElement;
+                const containerSize = container.clientWidth;
+                
+                // Make canvas square
+                canvas.width = containerSize;
+                canvas.height = containerSize;
+                
+                // Calculate block size
+                blockSize = canvas.width / gridSize;
+                
+                // Re-draw game if it's not over (e.g., on resize)
+                if (!isGameOver) {
+                    drawGame();
+                }
+            }
+
+            // Initial resize
+            resizeCanvas();
+            // Resize canvas when window size changes
+            window.addEventListener('resize', resizeCanvas);
+
+            // --- 3. Core Game Functions ---
+            
+            function initializeGame() {
+                // Reset game state
+                snake = [
+                    { x: 10, y: 10 }, // Head
+                    { x: 9, y: 10 },
+                    { x: 8, y: 10 }
+                ];
+                food = {};
+                score = 0;
+                direction = 'right';
+                nextDirection = 'right';
+                isGameOver = false;
+
+                // Update UI
+                scoreElement.textContent = score;
+                gameOverlay.classList.add('hidden');
+                
+                // Place first food
+                placeFood();
+                
+                // Start game loop
+                if (gameLoopInterval) {
+                    clearInterval(gameLoopInterval);
+                }
+                gameLoopInterval = setInterval(gameLoop, 100); // Game speed (100ms = 10fps)
+            }
+
+            function gameLoop() {
+                if (isGameOver) {
+                    return;
+                }
+                
+                updateGame();
+                drawGame();
+            }
+
+            function updateGame() {
+                // Update direction based on buffered next move
+                direction = nextDirection;
+                
+                // 1. Calculate new head position
+                const head = { ...snake[0] }; // Copy current head
+                
+                switch (direction) {
+                    case 'up':
+                        head.y--;
+                        break;
+                    case 'down':
+                        head.y++;
+                        break;
+                    case 'left':
+                        head.x--;
+                        break;
+                    case 'right':
+                        head.x++;
+                        break;
+                }
+
+                // 2. Check for Collisions
+                
+                // Wall collision
+                if (head.x < 0 || head.x >= gridSize || head.y < 0 || head.y >= gridSize) {
+                    endGame();
+                    return;
+                }
+                
+                // Self-collision
+                for (let i = 1; i < snake.length; i++) {
+                    if (head.x === snake[i].x && head.y === snake[i].y) {
+                        endGame();
+                        return;
+                    }
+                }
+                
+                // 3. Add new head
+                snake.unshift(head);
+                
+                // 4. Check for Food
+                if (head.x === food.x && head.y === food.y) {
+                    // Eaten!
+                    score++;
+                    scoreElement.textContent = score;
+                    placeFood();
+                    // Don't remove tail (snake grows)
+                } else {
+                    // Not eaten, remove tail
+                    snake.pop();
+                }
+            }
+
+            function drawGame() {
+                // Clear canvas (black background)
+                ctx.fillStyle = 'black';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                
+                // Draw snake
+                ctx.fillStyle = '#10B981'; // Green
+                snake.forEach((segment, index) => {
+                    ctx.fillRect(segment.x * blockSize, segment.y * blockSize, blockSize - 1, blockSize - 1);
+                    // Make head slightly different
+                    if (index === 0) {
+                        ctx.fillStyle = '#34D399'; // Lighter green
+                        ctx.fillRect(segment.x * blockSize, segment.y * blockSize, blockSize - 1, blockSize - 1);
+                        ctx.fillStyle = '#10B981'; // Reset color
+                    }
+                });
+                
+                // Draw food
+                ctx.fillStyle = '#EF4444'; // Red
+                ctx.fillRect(food.x * blockSize, food.y * blockSize, blockSize - 1, blockSize - 1);
+            }
+
+            function placeFood() {
+                let newFoodPosition;
+                while (true) {
+                    // Generate random position
+                    newFoodPosition = {
+                        x: Math.floor(Math.random() * gridSize),
+                        y: Math.floor(Math.random() * gridSize)
+                    };
+                    
+                    // Check if it's on the snake
+                    let onSnake = false;
+                    for (const segment of snake) {
+                        if (segment.x === newFoodPosition.x && segment.y === newFoodPosition.y) {
+                            onSnake = true;
+                            break;
+                        }
+                    }
+                    
+                    // If not on snake, place food and exit loop
+                    if (!onSnake) {
+                        food = newFoodPosition;
+                        break;
+                    }
+                }
+            }
+
+            function endGame() {
+                isGameOver = true;
+                clearInterval(gameLoopInterval);
+                
+                // Show "Game Over" screen
+                overlayTitle.textContent = 'Game Over!';
+                overlayText.textContent = `Your score: ${score}. Press 'Start' to play again.`;
+                startButton.textContent = 'Play Again';
+                gameOverlay.classList.remove('hidden');
+            }
+
+            // --- 4. Event Listeners ---
+            
+            function handleInput(newDirection) {
+                // Prevent 180-degree turns
+                if (direction === 'up' && newDirection === 'down') return;
+                if (direction === 'down' && newDirection === 'up') return;
+                if (direction === 'left' && newDirection === 'right') return;
+                if (direction === 'right' && newDirection === 'left') return;
+                
+                nextDirection = newDirection;
+            }
+
+            // Keyboard controls
+            document.addEventListener('keydown', (e) => {
+                // Prevent page scrolling with arrow keys
+                if (e.key.startsWith('Arrow')) {
+                    e.preventDefault();
+                }
+
+                if (isGameOver && e.key === 'Enter') {
+                    initializeGame();
+                    return;
+                }
+                
+                switch (e.key) {
+                    case 'ArrowUp':
+                    case 'w':
+                        handleInput('up');
+                        break;
+                    case 'ArrowDown':
+                    case 's':
+                        handleInput('down');
+                        break;
+                    case 'ArrowLeft':
+                    case 'a':
+                        handleInput('left');
+                        break;
+                    case 'ArrowRight':
+                    case 'd':
+                        handleInput('right');
+                        break;
+                }
+            });
+            
+            // Touch controls
+            document.getElementById('btn-up').addEventListener('click', () => handleInput('up'));
+            document.getElementById('btn-down').addEventListener('click', () => handleInput('down'));
+            document.getElementById('btn-left').addEventListener('click', () => handleInput('left'));
+            document.getElementById('btn-right').addEventListener('click', () => handleInput('right'));
+            
+            // Start button
+            startButton.addEventListener('click', () => {
+                initializeGame();
+            });
+
+            // --- 5. Initial UI State ---
+            
+            // Show start screen initially
+            overlayTitle.textContent = 'Welcome to Snake!';
+            overlayText.textContent = "Use Arrow Keys or on-screen buttons to play.";
+            startButton.textContent = 'Start Game';
+            gameOverlay.classList.remove('hidden');
+        });
+    </script>
+</body>
+</html>
